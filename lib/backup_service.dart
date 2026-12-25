@@ -28,18 +28,38 @@ class Backup {
     return last != null && now().difference(last) > staleAfter;
   }
 
-  /// False if the user cancelled.
-  Future<bool> export() async {
+  /// With a [password] the file is locked with it. False if the user
+  /// cancelled.
+  Future<bool> export({String? password}) async {
     final time = now();
-    final content = await exportBackup(db, now: time);
-    final saved = await files.save(backupFileName(time), content);
+    final content = await exportBackup(db, now: time, budgets: store.budgets);
+    final saved = await files.save(
+      backupFileName(time),
+      content,
+      password: password,
+    );
     if (saved) await store.saveLastExport(time);
     return saved;
   }
 
-  /// Null if the user cancelled. Throws a [FormatException] for a bad file.
-  Future<ImportSummary?> import() async {
-    final content = await files.open();
-    return content == null ? null : importBackup(db, content);
+  /// [askPassword] is used for a locked file; null from it cancels. Returns
+  /// null if the user cancelled. Throws a [FormatException] for a bad file and
+  /// [WrongPassword] for a wrong one.
+  Future<ImportSummary?> import({
+    required Future<String?> Function() askPassword,
+  }) async {
+    String? content;
+    try {
+      content = await files.open();
+    } on LockedBackup {
+      final password = await askPassword();
+      if (password == null) return null;
+      content = await files.unlock(password);
+    }
+    if (content == null) return null;
+    final added = await importBackup(db, content);
+    // A budget already set on this phone stays.
+    await store.saveBudgets({...backupBudgets(content), ...store.budgets});
+    return added;
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'data/due.dart';
 import 'data/models.dart';
 import 'data/todo_repository.dart';
 
@@ -18,17 +19,34 @@ class TaskList extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> add(String title) async {
+  Future<void> add(String title, {Due? due, String? note}) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
-    await _repo.add(trimmed);
+    await _repo.add(trimmed, due: due, note: _clean(note));
     await load();
+  }
+
+  Future<void> setNote(int id, String? note) async {
+    await _repo.setNote(id, _clean(note));
+    await load();
+  }
+
+  /// A blank description is no description.
+  String? _clean(String? note) {
+    final trimmed = note?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   Future<void> rename(int id, String title) async {
     final trimmed = title.trim();
     if (trimmed.isEmpty) return;
     await _repo.rename(id, trimmed);
+    await load();
+  }
+
+  /// Plans the task again, or removes its date.
+  Future<void> setDue(int id, Due? due) async {
+    await _repo.setDue(id, due);
     await load();
   }
 

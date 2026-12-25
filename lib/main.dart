@@ -10,10 +10,13 @@ import 'app_state.dart';
 import 'backup_service.dart';
 import 'data/app_database.dart';
 import 'data/cleanup.dart';
+import 'data/event_repository.dart';
+import 'data/expense_repository.dart';
 import 'data/prayer_log_repository.dart';
 import 'data/reminder_repository.dart';
 import 'data/settings.dart';
 import 'data/todo_repository.dart';
+import 'expense_list.dart';
 import 'prayer_marks.dart';
 import 'reminder_list.dart';
 import 'screens/main_screen.dart';
@@ -22,13 +25,12 @@ import 'services/backup_files.dart';
 import 'services/adhan_scheduler.dart';
 import 'services/local_notification_gateway.dart';
 import 'task_list.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   tz_data.initializeTimeZones();
-  final phoneTimeZone = await readPhoneTimeZone();
-  // Reminders are wall-clock times on this phone.
-  tz.setLocalLocation(tz.getLocation(phoneTimeZone));
+  final phoneTimeZone = await followPhoneTimeZone();
 
   final db = await AppDatabase.open();
   Future<void> cleanUp() => runCleanup(db, now: DateTime.now());
@@ -46,6 +48,7 @@ Future<void> main() async {
       marks: PrayerMarks(PrayerLogRepository(db)),
       tasks: TaskList(TodoRepository(db)),
       reminders: ReminderList(ReminderRepository(db)),
+      expenses: ExpenseList(ExpenseRepository(db), EventRepository(db), store),
       backup: Backup(
         db: db,
         files: const AndroidBackupFiles(),
@@ -53,9 +56,23 @@ Future<void> main() async {
         now: DateTime.now,
       ),
       phoneTimeZone: phoneTimeZone,
-      onResume: cleanUp,
+      onResume: () async {
+        // The phone may have travelled since the app was started.
+        await followPhoneTimeZone();
+        await cleanUp();
+      },
     ),
   );
+}
+
+/// Reminders are wall-clock times on this phone, so the app keeps to the
+/// phone's zone. Returns it.
+Future<String> followPhoneTimeZone([
+  Future<String> Function() read = readPhoneTimeZone,
+]) async {
+  final zone = await read();
+  tz.setLocalLocation(tz.getLocation(zone));
+  return zone;
 }
 
 /// The phone's IANA time zone, or Dhaka's if it cannot be read.
@@ -78,6 +95,7 @@ class PrayerApp extends StatefulWidget {
     required this.marks,
     required this.tasks,
     required this.reminders,
+    required this.expenses,
     required this.backup,
     required this.phoneTimeZone,
     required this.onResume,
@@ -89,6 +107,7 @@ class PrayerApp extends StatefulWidget {
   final PrayerMarks marks;
   final TaskList tasks;
   final ReminderList reminders;
+  final ExpenseList expenses;
   final Backup backup;
   final String phoneTimeZone;
 
@@ -123,6 +142,7 @@ class _PrayerAppState extends State<PrayerApp> {
     widget.reminders.onSaved = _reschedule;
     unawaited(widget.tasks.load());
     unawaited(widget.reminders.load());
+    unawaited(widget.expenses.load());
   }
 
   @override
@@ -143,16 +163,22 @@ class _PrayerAppState extends State<PrayerApp> {
         ChangeNotifierProvider.value(value: widget.marks),
         ChangeNotifierProvider.value(value: widget.tasks),
         ChangeNotifierProvider.value(value: widget.reminders),
+        ChangeNotifierProvider.value(value: widget.expenses),
         Provider<Backup>.value(value: widget.backup),
         Provider<Clock>.value(value: widget.now),
       ],
-      child: MaterialApp(
-        title: 'Prayer App',
-        theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.teal)),
-        home: Consumer<AppState>(
-          builder: (context, state, _) => state.settings == null
-              ? OnboardingScreen(phoneTimeZone: widget.phoneTimeZone)
-              : MainScreen(phoneTimeZone: widget.phoneTimeZone),
+      child: ValueListenableBuilder(
+        valueListenable: widget.state.themeMode,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'Prohor',
+          theme: appTheme(Brightness.light),
+          darkTheme: appTheme(Brightness.dark),
+          themeMode: mode,
+          home: Consumer<AppState>(
+            builder: (context, state, _) => state.settings == null
+                ? OnboardingScreen(phoneTimeZone: widget.phoneTimeZone)
+                : MainScreen(phoneTimeZone: widget.phoneTimeZone),
+          ),
         ),
       ),
     );

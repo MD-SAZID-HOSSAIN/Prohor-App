@@ -11,8 +11,12 @@ const scheduleDays = 30;
 /// Clear of the adhan IDs (YYYYMMDD * 10 + n) and reminder IDs (1000000000+).
 const testNotificationId = 1;
 
+/// Alarms end after [scheduleDays] unless the app is opened again, so it asks
+/// to be opened: this many days before the last one, and on that day.
+const _renewNotices = {2: 3, 3: 0};
+
 /// Decides the channel, and so the sound.
-enum NotificationKind { adhan, silentPrayer, reminder }
+enum NotificationKind { adhan, silentPrayer, reminder, renew }
 
 /// One notification to hand to the phone.
 class PlannedNotification {
@@ -84,6 +88,21 @@ List<PlannedNotification> planNotifications({
         kind: NotificationKind.reminder,
         title: reminder.title,
         repeat: reminder.repeat,
+      ),
+    );
+  }
+
+  final last = DateTime(today.year, today.month, today.day + scheduleDays - 1);
+  final what = settings.adhanEnabled ? 'the adhan' : 'prayer messages';
+  for (final MapEntry(key: id, value: before) in _renewNotices.entries) {
+    planned.add(
+      PlannedNotification(
+        id: id,
+        at: tz.TZDateTime(zone, last.year, last.month, last.day - before, 10),
+        kind: NotificationKind.renew,
+        title: 'Open Prohor to keep $what on',
+        body:
+            'Prayer times are set up to ${DateFormat('d MMMM').format(last)}.',
       ),
     );
   }

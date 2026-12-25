@@ -3,6 +3,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Exact alarm for adhan. Granted automatically, needs targetSdk 33+. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <!-- Android 12 and 12L have no USE_EXACT_ALARM; they use this one. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32"/>
     <!-- Re-create scheduled notifications after reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Ask to be exempt from battery optimization so adhan is not delayed by Doze. -->
@@ -11,7 +14,7 @@
          USE_BIOMETRIC is added later, only if app lock is chosen. -->
 
     <application
-        android:label="Prayer App"
+        android:label="Prohor"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false">
@@ -19,6 +22,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
@@ -37,12 +41,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- flutter_local_notifications: shows scheduled notifications and reschedules after reboot.
-             Copied from the plugin README (v23.2.0). -->
+        <!-- flutter_local_notifications: shows scheduled notifications (from the plugin README,
+             v23.2.0). After a reboot our own BootReceiver drops missed prayers and then lets the
+             plugin set the rest again. -->
         <receiver android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            android:name=".BootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

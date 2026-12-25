@@ -10,24 +10,26 @@ import 'home_screen_test.dart' show dhakaTime;
 import 'pump_app.dart';
 import 'services/fake_gateway.dart';
 import 'services/next_prayer_test.dart' show dhaka;
+import 'sheet_actions.dart';
 
 const firstId = ReminderRepository.notificationIdBase + 1;
 
-Finder dialogButton(String label) =>
-    find.descendant(of: find.byType(AlertDialog), matching: find.text(label));
-
-Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<(TestApp, FakeGateway)> pumpReminders(WidgetTester tester) async {
+/// Friday 25 December 2026, 10:00 unless said otherwise.
+Future<(TestApp, FakeGateway)> pumpReminders(
+  WidgetTester tester, {
+  int hour = 10,
+  int minute = 0,
+  Future<void> Function(ReminderRepository repo)? before,
+}) async {
   final gateway = FakeGateway();
+  final db = await openWidgetTestDb();
+  await before?.call(ReminderRepository(db));
   final app = await pumpApp(
     tester,
     settings: dhaka,
+    db: db,
     gateway: gateway,
-    now: () => dhakaTime(10),
+    now: () => dhakaTime(hour, minute),
   );
   await openTab(tester, 'Reminders');
   return (app, gateway);
@@ -36,8 +38,12 @@ Future<(TestApp, FakeGateway)> pumpReminders(WidgetTester tester) async {
 /// Opens the form and types a title; the time is left at 11:00 today.
 Future<void> startReminder(WidgetTester tester, String title) async {
   await tapAndSettle(tester, find.byTooltip('Add reminder'));
-  await tester.enterText(find.byType(TextField), title);
+  await tester.enterText(find.byKey(const Key('reminder-title')), title);
+  // Let the field bring its cursor into view before anything scrolls.
+  await tester.pumpAndSettle();
 }
+
+Future<void> save(WidgetTester tester) => press(tester, 'Save reminder');
 
 void main() {
   setUpAll(() {
@@ -50,16 +56,53 @@ void main() {
     expect(find.text('No reminders yet'), findsOneWidget);
 
     await startReminder(tester, 'Pay bill');
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
-    expect(find.text('Pay bill'), findsOneWidget);
-    expect(find.text('Once, Fri 25 Dec at 11:00 AM'), findsOneWidget);
+    expect(inPart('next-reminder', 'Pay bill'), findsOneWidget);
+    expect(inPart('next-reminder', '11:00 AM, once'), findsOneWidget);
+    expect(inPart('next-reminder', 'in 1h'), findsOneWidget);
+    expect(inPart('your-day', 'Pay bill'), findsOneWidget);
+    expect(inPart('your-day', 'Once'), findsOneWidget);
     final planned = gateway.pending[firstId]!;
     expect(planned.kind, NotificationKind.reminder);
     expect(planned.repeat, ReminderRepeat.none);
   });
 
-  testWidgets('the date can be picked', (tester) async {
+  testWidgets('the day shows reminders between the prayers', (tester) async {
+    await pumpReminders(
+      tester,
+      hour: 14,
+      minute: 48,
+      before: (repo) async {
+        await repo.add(
+          title: 'Adhkar',
+          remindAt: DateTime(2026, 12, 20, 7, 30),
+          repeat: ReminderRepeat.daily,
+        );
+        await repo.add(title: 'Parcel', remindAt: DateTime(2026, 12, 25, 17));
+      },
+    );
+
+    const order = [
+      'Fajr',
+      'Adhkar',
+      'Dhuhr',
+      'Now',
+      'Asr',
+      'Parcel',
+      'Maghrib',
+      'Isha',
+    ];
+    final places = [
+      for (final text in order) tester.getTopLeft(inPart('your-day', text)).dy,
+    ];
+    expect(places, [...places]..sort());
+    expect(inPart('your-day', 'Every day, earlier today'), findsOneWidget);
+    expect(inPart('next-reminder', 'Parcel'), findsOneWidget);
+    expect(inPart('next-reminder', 'in 2h 12m'), findsOneWidget);
+  });
+
+  testWidgets('a later date is picked and listed as coming up', (tester) async {
     await pumpReminders(tester);
     await startReminder(tester, 'Pay bill');
 
@@ -68,20 +111,25 @@ void main() {
     await tapAndSettle(tester, find.text('OK'));
     await tapAndSettle(tester, find.byKey(const Key('time')));
     await tapAndSettle(tester, find.text('OK'));
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
-    expect(find.text('Once, Sat 26 Dec at 11:00 AM'), findsOneWidget);
+    expect(inPart('coming-up', 'Pay bill'), findsOneWidget);
+    expect(inPart('coming-up', '26'), findsOneWidget);
+    expect(inPart('coming-up', 'DEC'), findsOneWidget);
+    expect(inPart('coming-up', '11:00 AM, once'), findsOneWidget);
+    expect(inPart('your-day', 'Pay bill'), findsNothing);
   });
 
   testWidgets('a daily reminder repeats', (tester) async {
     final (_, gateway) = await pumpReminders(tester);
     await startReminder(tester, 'Adhkar');
 
-    await tapAndSettle(tester, find.text('Daily'));
+    await tapAndSettle(tester, find.text('Every day'));
     expect(find.byKey(const Key('date')), findsNothing);
-    await tapAndSettle(tester, dialogButton('Save'));
+    expect(inSheet('Every day, first today'), findsOneWidget);
+    await save(tester);
 
-    expect(find.text('Every day at 11:00 AM'), findsOneWidget);
+    expect(inPart('your-day', 'Every day'), findsOneWidget);
     expect(gateway.pending[firstId]!.repeat, ReminderRepeat.daily);
   });
 
@@ -90,35 +138,48 @@ void main() {
     await startReminder(tester, 'Fast');
 
     await tapAndSettle(tester, find.text('Weekly'));
-    await tapAndSettle(tester, find.text('Mon'));
-    await tapAndSettle(tester, dialogButton('Save'));
+    await tapAndSettle(tester, find.byKey(const Key('weekday-1')));
+    expect(inSheet('Every Monday, first on 28 December'), findsOneWidget);
+    await save(tester);
 
-    expect(find.text('Every Monday at 11:00 AM'), findsOneWidget);
+    expect(inPart('coming-up', '11:00 AM, every Monday'), findsOneWidget);
     final planned = gateway.pending[firstId]!;
     expect(planned.repeat, ReminderRepeat.weekly);
     expect(planned.at.weekday, DateTime.monday);
+  });
+
+  testWidgets('a quick time sets it in one tap', (tester) async {
+    final (_, gateway) = await pumpReminders(tester);
+    await startReminder(tester, 'After prayer');
+
+    await tapAndSettle(tester, chip('After Asr'));
+    await save(tester);
+
+    final at = gateway.pending[firstId]!.at;
+    expect((at.hour, at.minute), (15, 53));
   });
 
   testWidgets('a title is needed', (tester) async {
     final (app, _) = await pumpReminders(tester);
     await startReminder(tester, '   ');
 
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
     expect(find.text('Enter a title'), findsOneWidget);
     expect(await app.db.query('reminders'), isEmpty);
   });
 
   testWidgets('a passed reminder needs a new time', (tester) async {
-    final db = await openWidgetTestDb();
-    await ReminderRepository(db)
-        .add(title: 'Old', remindAt: DateTime(2026, 12, 24, 9));
-    await pumpApp(tester, settings: dhaka, db: db, now: () => dhakaTime(10));
-    await openTab(tester, 'Reminders');
-    expect(find.text('Passed, Thu 24 Dec at 9:00 AM'), findsOneWidget);
+    await pumpReminders(
+      tester,
+      before: (repo) =>
+          repo.add(title: 'Old', remindAt: DateTime(2026, 12, 24, 9)),
+    );
+    expect(inPart('passed', 'Thu 24 Dec, 9:00 AM'), findsOneWidget);
+    expect(find.byKey(const Key('next-reminder')), findsNothing);
 
     await tapAndSettle(tester, find.text('Old'));
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
     expect(find.text('Pick a time in the future'), findsOneWidget);
   });
@@ -126,26 +187,44 @@ void main() {
   testWidgets('editing reschedules', (tester) async {
     final (_, gateway) = await pumpReminders(tester);
     await startReminder(tester, 'Old name');
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
-    await tapAndSettle(tester, find.text('Old name'));
-    await tester.enterText(find.byType(TextField), 'New name');
-    await tapAndSettle(tester, dialogButton('Save'));
+    await tapAndSettle(tester, inPart('your-day', 'Old name'));
+    await tester.enterText(find.byKey(const Key('reminder-title')), 'New name');
+    await save(tester);
 
-    expect(find.text('New name'), findsOneWidget);
+    expect(inPart('your-day', 'New name'), findsOneWidget);
     expect(gateway.pending[firstId]!.title, 'New name');
   });
 
   testWidgets('delete asks first and cancels the alarm', (tester) async {
     final (_, gateway) = await pumpReminders(tester);
     await startReminder(tester, 'Gone soon');
-    await tapAndSettle(tester, dialogButton('Save'));
+    await save(tester);
 
-    await tapAndSettle(tester, find.byTooltip('Delete Gone soon'));
-    await tapAndSettle(tester, dialogButton('Delete'));
+    await tapAndSettle(tester, inPart('your-day', 'Gone soon'));
+    await press(tester, 'Delete reminder');
+    await tapAndSettle(tester, inDialog('Delete'));
 
     expect(find.text('Gone soon'), findsNothing);
     expect(gateway.pending, isNot(contains(firstId)));
+  });
+
+  testWidgets('the form fits a small phone', (tester) async {
+    await pumpReminders(
+      tester,
+      before: (repo) => repo.add(
+        title: 'A reminder with a long title that must wrap onto more lines',
+        remindAt: DateTime(2026, 12, 25, 23),
+      ),
+    );
+    tester.view.physicalSize = const Size(640, 1280);
+    await tester.pumpAndSettle();
+
+    await startReminder(tester, 'Small');
+    await press(tester, 'Weekly');
+
+    expect(find.byKey(const Key('weekday-5')), findsOneWidget);
   });
 
   testWidgets('Home shows the soonest reminder', (tester) async {
@@ -171,5 +250,44 @@ void main() {
     await pumpApp(tester, settings: dhaka, now: () => dhakaTime(10));
 
     expect(find.text('No upcoming reminders'), findsOneWidget);
+  });
+
+  testWidgets('a quick time moves a weekly reminder to that day', (
+    tester,
+  ) async {
+    final (app, _) = await pumpReminders(tester);
+    await startReminder(tester, 'Call');
+    await press(tester, 'Weekly');
+    await press(tester, 'Tomorrow');
+
+    expect(find.text('Every Saturday, first on 26 December'), findsOneWidget);
+    await save(tester);
+    expect(
+      (await app.db.query('reminders')).single['remind_at'],
+      '2026-12-26T09:00:00.000',
+    );
+  });
+
+  testWidgets('a repeating one switched to once takes its next time', (
+    tester,
+  ) async {
+    final (app, _) = await pumpReminders(
+      tester,
+      before: (repo) => repo.add(
+        title: 'call',
+        remindAt: DateTime(2026, 12, 18, 20),
+        repeat: ReminderRepeat.daily,
+      ),
+    );
+    await tapAndSettle(tester, find.text('call').first);
+
+    await press(tester, 'Once');
+    await save(tester);
+
+    final row = (await app.db.query('reminders')).single;
+    expect(
+      (row['repeat'], row['remind_at']),
+      ('none', '2026-12-25T20:00:00.000'),
+    );
   });
 }

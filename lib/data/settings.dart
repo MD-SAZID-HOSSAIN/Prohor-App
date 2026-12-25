@@ -117,12 +117,21 @@ class SettingsStore {
   static const _untilKey = 'scheduledUntil';
   static const _testKey = 'testAt';
   static const _exportKey = 'lastExport';
+  static const _budgetKey = 'budgets';
+  static const _themeKey = 'theme';
   final SharedPreferencesWithCache _prefs;
 
   static Future<SettingsStore> open() async => SettingsStore._(
     await SharedPreferencesWithCache.create(
       cacheOptions: const SharedPreferencesWithCacheOptions(
-        allowList: {_key, _untilKey, _testKey, _exportKey},
+        allowList: {
+          _key,
+          _untilKey,
+          _testKey,
+          _exportKey,
+          _budgetKey,
+          _themeKey,
+        },
       ),
     ),
   );
@@ -145,6 +154,21 @@ class SettingsStore {
 
   Future<void> saveLastExport(DateTime time) =>
       _prefs.setString(_exportKey, time.toIso8601String());
+
+  /// Monthly budgets in paisa, keyed by the 'YYYY-MM' they start in.
+  Map<String, int> get budgets {
+    final text = _prefs.getString(_budgetKey);
+    if (text == null) return {};
+    return (jsonDecode(text) as Map<String, Object?>).cast<String, int>();
+  }
+
+  Future<void> saveBudgets(Map<String, int> budgets) =>
+      _prefs.setString(_budgetKey, jsonEncode(budgets));
+
+  /// The name of the chosen theme mode, if one was chosen.
+  String? get themeMode => _prefs.getString(_themeKey);
+
+  Future<void> saveThemeMode(String name) => _prefs.setString(_themeKey, name);
 
   DateTime? _date(String key) {
     final text = _prefs.getString(key);

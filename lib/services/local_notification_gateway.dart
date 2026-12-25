@@ -5,14 +5,15 @@ import '../data/models.dart';
 import 'notification_gateway.dart';
 import 'notification_plan.dart';
 
-/// A channel's sound cannot be changed once Android has created it. If the
-/// adhan file or its settings change, use a new ID (adhan_v2).
+/// A channel's sound cannot be changed once Android has created it. If a
+/// sound file or its settings change, use a new ID and list the old one in
+/// [_retiredChannels].
 const _adhanChannel = AndroidNotificationChannel(
-  'adhan_v1',
+  'adhan_v2',
   'Adhan',
   description: 'Plays the adhan at each prayer time',
   importance: Importance.max,
-  sound: RawResourceAndroidNotificationSound('adhan'),
+  sound: RawResourceAndroidNotificationSound('azan'),
   audioAttributesUsage: AudioAttributesUsage.alarm,
 );
 
@@ -24,11 +25,15 @@ const _silentChannel = AndroidNotificationChannel(
 );
 
 const _reminderChannel = AndroidNotificationChannel(
-  'reminders_v1',
+  'reminders_v2',
   'Reminders',
   description: 'Your own reminders',
   importance: Importance.high,
+  sound: RawResourceAndroidNotificationSound('reminder_tone'),
 );
+
+/// Channels with earlier sounds, removed so that Android does not list them.
+const _retiredChannels = ['adhan_v1', 'reminders_v1'];
 
 /// Talks to Android through flutter_local_notifications.
 class LocalNotificationGateway implements NotificationGateway {
@@ -52,6 +57,9 @@ class LocalNotificationGateway implements NotificationGateway {
         >()!;
     for (final channel in [_adhanChannel, _silentChannel, _reminderChannel]) {
       await android.createNotificationChannel(channel);
+    }
+    for (final id in _retiredChannels) {
+      await android.deleteNotificationChannel(channelId: id);
     }
     return LocalNotificationGateway._(plugin, android);
   }
@@ -106,9 +114,10 @@ class LocalNotificationGateway implements NotificationGateway {
     final channel = switch (kind) {
       NotificationKind.adhan => _adhanChannel,
       NotificationKind.silentPrayer => _silentChannel,
-      NotificationKind.reminder => _reminderChannel,
+      NotificationKind.reminder || NotificationKind.renew => _reminderChannel,
     };
-    final isReminder = kind == NotificationKind.reminder;
+    final isReminder =
+        kind == NotificationKind.reminder || kind == NotificationKind.renew;
     return AndroidNotificationDetails(
       channel.id,
       channel.name,

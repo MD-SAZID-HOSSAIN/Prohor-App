@@ -4,7 +4,9 @@ import 'dates.dart';
 import 'models.dart';
 
 class ReminderRepository {
-  ReminderRepository(this._db);
+  ReminderRepository(this._db, {this._now = DateTime.now});
+
+  final DateTime Function() _now;
 
   static const _table = 'reminders';
 
@@ -23,6 +25,7 @@ class ReminderRepository {
       final id = await txn.insert(_table, {
         ..._values(title, remindAt, repeat),
         'notification_id': 0,
+        'created_at': isoLocal(_now()),
       });
       final notificationId = notificationIdBase + id;
       await txn.update(

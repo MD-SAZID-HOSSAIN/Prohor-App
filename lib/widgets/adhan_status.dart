@@ -2,9 +2,10 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../app_state.dart';
 import '../services/adhan_scheduler.dart';
 
-/// Warnings when adhan cannot ring properly, and how far it is scheduled.
+/// Warnings when adhan cannot ring properly.
 class AdhanStatus extends StatelessWidget {
   const AdhanStatus({super.key});
 
@@ -13,7 +14,6 @@ class AdhanStatus extends StatelessWidget {
     final scheduler = context.watch<AdhanScheduler>();
     final access = scheduler.access;
     final colors = Theme.of(context).colorScheme;
-    final until = scheduler.scheduledUntil;
 
     Widget warning(
       String message,
@@ -62,14 +62,35 @@ class AdhanStatus extends StatelessWidget {
             gateway.requestBatteryExemption,
             serious: false,
           ),
-        if (until != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      ],
+    );
+  }
+}
+
+/// How far ahead adhan is scheduled.
+class AdhanUntil extends StatelessWidget {
+  const AdhanUntil({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final until = context.watch<AdhanScheduler>().scheduledUntil;
+    if (until == null) return const SizedBox.shrink();
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.notifications_active_outlined, size: 16, color: color),
+          const SizedBox(width: 6),
+          Flexible(
             child: Text(
               'Adhan scheduled until ${DateFormat('d MMMM').format(until)}',
+              style: TextStyle(color: color, fontSize: 13),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -87,14 +108,32 @@ class TestAdhanButton extends StatelessWidget {
         label: const Text('Test adhan in 2 minutes'),
         onPressed: () async {
           final messenger = ScaffoldMessenger.of(context);
-          final due = await context.read<AdhanScheduler>().scheduleTest();
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                'Test adhan at ${DateFormat('h:mm a').format(due)}. '
-                'You can close the app now.',
-              ),
-            ),
+          final scheduler = context.read<AdhanScheduler>();
+          final adhan = context.read<AppState>().settings?.adhanEnabled ?? true;
+          void say(String message) =>
+              messenger.showSnackBar(SnackBar(content: Text(message)));
+
+          // Looked up again: it may have changed since the last look.
+          if (!(await scheduler.gateway.access()).notifications) {
+            say(
+              'Notifications are blocked, so nothing can ring. Allow them on '
+              'Home first.',
+            );
+            return;
+          }
+          final at = DateFormat('h:mm a')
+              .format(await scheduler.scheduleTest());
+          if (scheduler.failed) {
+            say(
+              'Not every alarm could be set, so the test may not ring. Try '
+              'again.',
+            );
+            return;
+          }
+          say(
+            adhan
+                ? 'Test adhan at $at. You can close the app now.'
+                : 'Adhan is off, so only a silent message will show at $at.',
           );
         },
       ),

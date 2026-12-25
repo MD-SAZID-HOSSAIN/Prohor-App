@@ -41,7 +41,9 @@ void main() {
   );
 
   test('covers 30 days of five prayers, skipping those already past', () {
-    final planned = plan();
+    final planned = plan()
+        .where((n) => n.kind != NotificationKind.renew)
+        .toList();
 
     // Today at 13:00 only Asr, Maghrib and Isha are still ahead.
     expect(planned, hasLength(29 * 5 + 3));
@@ -75,7 +77,8 @@ void main() {
   });
 
   test('with adhan off every prayer is a silent message', () {
-    final planned = plan(settings: dhaka.copyWith(adhanEnabled: false));
+    final planned = plan(settings: dhaka.copyWith(adhanEnabled: false))
+        .where((n) => n.kind != NotificationKind.renew);
 
     expect(
       planned.every((n) => n.kind == NotificationKind.silentPrayer),
@@ -119,5 +122,30 @@ void main() {
 
     now = now.add(const Duration(minutes: 3));
     expect(plan(testAt: soon).any((n) => n.id == testNotificationId), isFalse);
+  });
+
+  test('asks to be opened before the last planned adhan', () {
+    final notices = plan()
+        .where((n) => n.kind == NotificationKind.renew)
+        .toList();
+
+    // The last day planned is 22 January.
+    expect(
+      [for (final n in notices) n.at],
+      [
+        tz.TZDateTime(tz.local, 2027, 1, 19, 10),
+        tz.TZDateTime(tz.local, 2027, 1, 22, 10),
+      ],
+    );
+    expect(notices.first.title, 'Open Prohor to keep the adhan on');
+    expect(notices.first.body, contains('22 January'));
+    expect(notices.map((n) => n.id).toSet(), hasLength(2));
+  });
+
+  test('and says prayer messages when adhan is off', () {
+    final notice = plan(settings: dhaka.copyWith(adhanEnabled: false))
+        .firstWhere((n) => n.kind == NotificationKind.renew);
+
+    expect(notice.title, 'Open Prohor to keep prayer messages on');
   });
 }

@@ -64,17 +64,33 @@ class AdhanScheduler extends ChangeNotifier {
           testAt: store.testAt,
         );
         await gateway.cancelPending();
+        var complete = true;
         DateTime? last;
         for (final notification in planned) {
-          await gateway.schedule(notification, exact: allowed.exactAlarms);
-          if (notification.kind != NotificationKind.reminder) {
+          // The plugin refuses a one-off time that has just passed.
+          if (notification.repeat == ReminderRepeat.none &&
+              !notification.at.isAfter(now())) {
+            continue;
+          }
+          // One that cannot be set must not stop the rest.
+          try {
+            await gateway.schedule(notification, exact: allowed.exactAlarms);
+          } catch (error, stack) {
+            debugPrint('Could not schedule ${notification.id}: $error\n$stack');
+            complete = false;
+            continue;
+          }
+          if (notification.kind == NotificationKind.adhan ||
+              notification.kind == NotificationKind.silentPrayer) {
             final at = notification.at;
             last = DateTime(at.year, at.month, at.day);
           }
         }
         await store.saveScheduledUntil(last);
+        failed = !complete;
+      } else {
+        failed = false;
       }
-      failed = false;
     } catch (error, stack) {
       debugPrint('Scheduling failed: $error\n$stack');
       failed = true;

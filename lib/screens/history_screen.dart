@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../data/history.dart';
 import '../prayer_marks.dart';
 import '../services/prayer_times.dart';
+import '../widgets/common.dart';
 
 /// How many prayers were marked, by month and by day.
 class HistoryScreen extends StatefulWidget {
@@ -39,21 +40,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
         }
         if (months == null) return const SizedBox.shrink();
         if (months.isEmpty) {
-          return const Center(child: Text('No prayers marked yet'));
+          return const EmptyState(
+            icon: Icons.history,
+            title: 'No prayers marked yet',
+            hint: 'Tick a prayer on Home and it is counted here.',
+          );
         }
         return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
             for (final month in months)
-              ExpansionTile(
-                title: Text(DateFormat('MMMM y').format(month.month)),
-                subtitle: Text(_counts(month.prayed, month.missed)),
-                children: [
-                  for (final day in month.days)
-                    ListTile(
-                      title: Text(DateFormat('EEE d MMM').format(day.day)),
-                      subtitle: Text(_counts(day.prayed, day.missed)),
-                    ),
-                ],
+              Card(
+                child: ExpansionTile(
+                  shape: const Border(),
+                  title: Text(DateFormat('MMMM y').format(month.month)),
+                  subtitle: Text(_counts(month.prayed, month.missed)),
+                  children: [
+                    for (final day in month.days)
+                      ListTile(
+                        title: Text(DateFormat('EEE d MMM').format(day.day)),
+                        subtitle: Text(_counts(day.prayed, day.missed)),
+                      ),
+                  ],
+                ),
               ),
           ],
         );

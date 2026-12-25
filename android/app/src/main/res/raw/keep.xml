@@ -2,4 +2,4 @@
 <!-- These are only named from Dart, so the release build cannot see that they
      are used. Without this it may remove them and notifications fail silently. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/*,@raw/adhan" />
+    tools:keep="@drawable/*,@raw/azan,@raw/reminder_tone" />

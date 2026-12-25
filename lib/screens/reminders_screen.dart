@@ -5,281 +5,317 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../data/dates.dart';
 import '../data/models.dart';
 import '../reminder_list.dart';
 import '../services/notification_plan.dart';
+import '../services/overview.dart';
+import '../services/prayer_times.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
 import '../widgets/confirm_delete.dart';
+import '../widgets/day_timeline.dart';
 import '../widgets/every_second.dart';
+import '../widgets/reminder_sheet.dart';
+import '../widgets/weekdays.dart';
 
-/// Add, edit and delete one-time and repeating reminders.
+/// The next reminder, today between the prayers, and what comes later.
 class RemindersScreen extends StatelessWidget {
   const RemindersScreen({super.key});
 
   Future<void> _edit(BuildContext context, [Reminder? existing]) async {
     final reminders = context.read<ReminderList>();
     final clock = context.read<Clock>();
-    final result = await showDialog<_Edited>(
+    final settings = context.read<AppState>().settings!;
+    final details = await showModalBottomSheet<ReminderDetails>(
       context: context,
-      builder: (_) => _ReminderDialog(existing: existing, clock: clock),
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) =>
+          ReminderSheet(clock: clock, settings: settings, existing: existing),
     );
-    if (result == null) return;
-    final (:title, :remindAt, :repeat) = result;
+    if (details == null) return;
+    final (:title, :remindAt, :repeat, :delete) = details;
     if (existing == null) {
       await reminders.add(title: title, remindAt: remindAt, repeat: repeat);
-    } else {
+    } else if (!delete) {
       await reminders.update(
         existing.id,
         title: title,
         remindAt: remindAt,
         repeat: repeat,
       );
+    } else {
+      if (!context.mounted) return;
+      final sure = await confirmDelete(
+        context,
+        heading: 'Delete reminder?',
+        name: existing.title,
+      );
+      if (sure) await reminders.delete(existing.id);
     }
   }
 
-  Future<void> _delete(BuildContext context, Reminder reminder) async {
-    final reminders = context.read<ReminderList>();
-    final sure = await confirmDelete(
-      context,
-      heading: 'Delete reminder?',
-      name: reminder.title,
-    );
-    if (sure) await reminders.delete(reminder.id);
-  }
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Reminders')),
-    floatingActionButton: FloatingActionButton(
-      tooltip: 'Add reminder',
-      onPressed: () => unawaited(_edit(context)),
-      child: const Icon(Icons.add),
-    ),
-    // A reminder can pass while the screen is open.
-    body: EverySecond(builder: _list),
+  // A reminder can pass, and the day change, while the screen is open.
+  Widget build(BuildContext context) => EverySecond(
+    builder: (context) {
+      // Reminders are times on this phone's clock.
+      final now = context.read<Clock>()().toLocal();
+      final today = DateTime(now.year, now.month, now.day);
+      return Scaffold(
+        appBar: datedAppBar(context, 'Reminders', today),
+        floatingActionButton: FloatingActionButton(
+          tooltip: 'Add reminder',
+          onPressed: () => unawaited(_edit(context)),
+          child: const Icon(Icons.add),
+        ),
+        body: _body(context, now, today),
+      );
+    },
   );
 
-  Widget _list(BuildContext context) {
+  Widget _body(BuildContext context, DateTime now, DateTime today) {
     final reminders = context.watch<ReminderList>().reminders;
     if (reminders == null) return const SizedBox.shrink();
     if (reminders.isEmpty) {
-      return const Center(child: Text('No reminders yet'));
+      return const EmptyState(
+        icon: Icons.alarm,
+        title: 'No reminders yet',
+        hint: 'Tap + to be reminded once, every day or every week.',
+      );
     }
 
-    final now = context.read<Clock>()();
-    // Upcoming ones first, soonest at the top; then the passed ones.
-    final rows = [for (final r in reminders) (r, nextOccurrence(r, now))]
-      ..sort((a, b) {
-        final (x, y) = (a.$2, b.$2);
-        if (x == null) return y == null ? 0 : 1;
-        return y == null ? -1 : x.compareTo(y);
-      });
+    final settings = context.watch<AppState>().settings!;
+    final times = computeDayTimes(
+      calendarDay(now, settings.timeZone),
+      settings,
+    );
+    // Soonest first.
+    final upcoming = [
+      for (final r in reminders)
+        if (nextOccurrence(r, now) case final at?) (r, at),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+    final todays = [
+      for (final r in reminders)
+        if (occurrenceOn(r, today) case final at?) (r, at),
+    ];
+    final later = [
+      for (final (r, at) in upcoming)
+        if (occurrenceOn(r, today) == null) (r, at),
+    ];
+    final passed = [
+      for (final r in reminders)
+        if (nextOccurrence(r, now) == null && occurrenceOn(r, today) == null) r,
+    ];
+    final colors = Theme.of(context).colorScheme;
+    void edit(Reminder reminder) => unawaited(_edit(context, reminder));
+
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    );
 
     return ListView(
       // Room for the add button under the last row.
-      padding: const EdgeInsets.only(bottom: 88),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 88),
       children: [
-        for (final (reminder, next) in rows)
-          ListTile(
-            title: Text(reminder.title),
-            subtitle: Text(_describe(reminder, next)),
-            onTap: () => unawaited(_edit(context, reminder)),
-            trailing: IconButton(
-              tooltip: 'Delete ${reminder.title}',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () => unawaited(_delete(context, reminder)),
+        if (upcoming.isNotEmpty)
+          _NextCard(
+            key: const Key('next-reminder'),
+            now: now,
+            reminder: upcoming.first.$1,
+            at: upcoming.first.$2,
+            onTap: () => edit(upcoming.first.$1),
+          ),
+        heading('Your day'),
+        DayTimeline(
+          key: const Key('your-day'),
+          now: now,
+          times: times,
+          reminders: todays,
+          onTap: edit,
+        ),
+        if (later.isNotEmpty) ...[
+          heading('Coming up'),
+          Column(
+            key: const Key('coming-up'),
+            children: [
+              for (final (r, at) in later)
+                _UpcomingCard(reminder: r, at: at, onTap: () => edit(r)),
+            ],
+          ),
+        ],
+        if (passed.isNotEmpty) ...[
+          heading('Passed'),
+          Column(
+            key: const Key('passed'),
+            children: [
+              for (final r in passed)
+                Card(
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  child: ListTile(
+                    title: Text(
+                      r.title,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                    subtitle: Text(
+                      DateFormat('EEE d MMM, h:mm a').format(r.remindAt),
+                    ),
+                    onTap: () => edit(r),
+                  ),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              'Passed one-time reminders are deleted after 3 days.',
+              style: TextStyle(color: colors.onSurfaceVariant),
             ),
           ),
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text('Passed one-time reminders are deleted after 3 days.'),
-        ),
+        ],
       ],
     );
   }
-
-  String _describe(Reminder reminder, DateTime? next) {
-    final at = next ?? reminder.remindAt;
-    final time = DateFormat('h:mm a').format(at);
-    final date = DateFormat('EEE d MMM').format(at);
-    if (next == null) return 'Passed, $date at $time';
-    return switch (reminder.repeat) {
-      ReminderRepeat.none => 'Once, $date at $time',
-      ReminderRepeat.daily => 'Every day at $time',
-      ReminderRepeat.weekly =>
-        'Every ${DateFormat('EEEE').format(at)} at $time',
-    };
-  }
 }
 
-typedef _Edited = ({String title, DateTime remindAt, ReminderRepeat repeat});
+/// 'once', 'every day' or 'every Friday'.
+String _repeats(Reminder reminder, DateTime at) => switch (reminder.repeat) {
+  ReminderRepeat.none => 'once',
+  ReminderRepeat.daily => 'every day',
+  ReminderRepeat.weekly => 'every ${DateFormat('EEEE').format(at)}',
+};
 
-/// The form for a new or existing reminder. Returns nothing when cancelled.
-class _ReminderDialog extends StatefulWidget {
-  const _ReminderDialog({required this.existing, required this.clock});
+class _NextCard extends StatelessWidget {
+  const _NextCard({
+    super.key,
+    required this.now,
+    required this.reminder,
+    required this.at,
+    required this.onTap,
+  });
 
-  final Reminder? existing;
-  final Clock clock;
-
-  @override
-  State<_ReminderDialog> createState() => _ReminderDialogState();
-}
-
-class _ReminderDialogState extends State<_ReminderDialog> {
-  /// The week as it runs in Bangladesh.
-  static const _weekdays = [
-    (DateTime.saturday, 'Sat'),
-    (DateTime.sunday, 'Sun'),
-    (DateTime.monday, 'Mon'),
-    (DateTime.tuesday, 'Tue'),
-    (DateTime.wednesday, 'Wed'),
-    (DateTime.thursday, 'Thu'),
-    (DateTime.friday, 'Fri'),
-  ];
-
-  late final _title = TextEditingController(text: widget.existing?.title);
-  late ReminderRepeat _repeat = widget.existing?.repeat ?? ReminderRepeat.none;
-  late DateTime _date;
-  late TimeOfDay _time;
-  late int _weekday;
-  String? _titleError;
-  String? _timeError;
-
-  DateTime get _now => widget.clock().toLocal();
-
-  @override
-  void initState() {
-    super.initState();
-    final now = _now;
-    // A new reminder is offered for the next full hour.
-    final start =
-        widget.existing?.remindAt ??
-        DateTime(now.year, now.month, now.day, now.hour + 1);
-    _date = start;
-    _time = TimeOfDay.fromDateTime(start);
-    _weekday = start.weekday;
-  }
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickDate() async {
-    final now = _now;
-    final today = DateTime(now.year, now.month, now.day);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date.isBefore(today) ? today : _date,
-      firstDate: today,
-      lastDate: DateTime(today.year + 5, today.month, today.day),
-    );
-    if (picked != null) setState(() => _date = picked);
-  }
-
-  Future<void> _pickTime() async {
-    final picked = await showTimePicker(context: context, initialTime: _time);
-    if (picked != null) setState(() => _time = picked);
-  }
-
-  void _save() {
-    final now = _now;
-    final remindAt = remindAtFor(
-      repeat: _repeat,
-      date: _date,
-      hour: _time.hour,
-      minute: _time.minute,
-      weekday: _weekday,
-      now: now,
-    );
-    final blank = _title.text.trim().isEmpty;
-    final past = _repeat == ReminderRepeat.none && !remindAt.isAfter(now);
-    setState(() {
-      _titleError = blank ? 'Enter a title' : null;
-      _timeError = past ? 'Pick a time in the future' : null;
-    });
-    if (blank || past) return;
-    Navigator.pop<_Edited>(context, (
-      title: _title.text,
-      remindAt: remindAt,
-      repeat: _repeat,
-    ));
-  }
+  final DateTime now;
+  final Reminder reminder;
+  final DateTime at;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final clockTime = DateTime(2000, 1, 1, _time.hour, _time.minute);
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.existing == null ? 'New reminder' : 'Edit reminder'),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final soft = Colors.white.withValues(alpha: 0.85);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final time = DateFormat('h:mm a').format(at);
+    final when = dateKey(at) == dateKey(now)
+        ? time
+        : dateKey(at) == dateKey(tomorrow)
+        ? 'Tomorrow $time'
+        : '${DateFormat('EEE d MMM').format(at)} $time';
+
+    return GradientCard(
+      colors: const [Color(0xFF1B2350), Color(0xFF3A4592)],
+      onTap: onTap,
+      child: Row(
         children: [
-          TextField(
-            controller: _title,
-            autofocus: widget.existing == null,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: 'Title',
-              errorText: _titleError,
-            ),
-          ),
-          const SizedBox(height: 16),
-          SegmentedButton<ReminderRepeat>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: ReminderRepeat.none, label: Text('Once')),
-              ButtonSegment(value: ReminderRepeat.daily, label: Text('Daily')),
-              ButtonSegment(
-                value: ReminderRepeat.weekly,
-                label: Text('Weekly'),
-              ),
-            ],
-            selected: {_repeat},
-            onSelectionChanged: (choice) =>
-                setState(() => _repeat = choice.single),
-          ),
-          const SizedBox(height: 8),
-          if (_repeat == ReminderRepeat.weekly)
-            Wrap(
-              spacing: 4,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final (day, name) in _weekdays)
-                  ChoiceChip(
-                    label: Text(name),
-                    showCheckmark: false,
-                    selected: _weekday == day,
-                    onSelected: (_) => setState(() => _weekday = day),
+                Text(
+                  'Next reminder',
+                  style: TextStyle(fontSize: 13, color: soft),
+                ),
+                Text(
+                  reminder.title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                   ),
+                ),
+                Text(
+                  '$when, ${_repeats(reminder, at)}',
+                  style: TextStyle(fontSize: 13, color: soft),
+                ),
               ],
             ),
-          if (_repeat == ReminderRepeat.none)
-            OutlinedButton.icon(
-              key: const Key('date'),
-              icon: const Icon(Icons.calendar_today),
-              label: Text(DateFormat('EEE d MMM').format(_date)),
-              onPressed: () => unawaited(_pickDate()),
-            ),
-          OutlinedButton.icon(
-            key: const Key('time'),
-            icon: const Icon(Icons.access_time),
-            label: Text(DateFormat('h:mm a').format(clockTime)),
-            onPressed: () => unawaited(_pickTime()),
           ),
-          if (_timeError != null)
-            Text(
-              _timeError!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+          const SizedBox(width: 12),
+          Text(
+            untilText(now, at),
+            style: const TextStyle(
+              color: AppColors.marigold,
+              fontSize: 24,
+              fontWeight: FontWeight.w300,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
+    );
+  }
+}
+
+/// A reminder for a later day, with its date to the side.
+class _UpcomingCard extends StatelessWidget {
+  const _UpcomingCard({
+    required this.reminder,
+    required this.at,
+    required this.onTap,
+  });
+
+  final Reminder reminder;
+  final DateTime at;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              DateBlock(date: at),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reminder.title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${DateFormat('h:mm a').format(at)}, '
+                      '${_repeats(reminder, at)}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    if (reminder.repeat == ReminderRepeat.weekly) ...[
+                      const SizedBox(height: 6),
+                      Weekdays(day: at.weekday),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        TextButton(onPressed: _save, child: const Text('Save')),
-      ],
+      ),
     );
   }
 }

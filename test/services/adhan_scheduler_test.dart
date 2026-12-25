@@ -3,6 +3,7 @@ import 'package:prayer_app/data/settings.dart';
 import 'package:prayer_app/services/adhan_scheduler.dart';
 import 'package:prayer_app/services/notification_gateway.dart';
 import 'package:prayer_app/services/notification_plan.dart';
+import 'package:prayer_app/services/prayer_times.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -40,10 +41,13 @@ void main() {
     );
   });
 
+  Iterable<PlannedNotification> adhans() =>
+      gateway.pending.values.where((n) => n.kind == NotificationKind.adhan);
+
   test('rebuilding many times at once leaves no duplicates', () async {
     await Future.wait([for (var i = 0; i < 10; i++) scheduler.rebuild()]);
 
-    expect(gateway.pending, hasLength(29 * 5 + 3));
+    expect(adhans(), hasLength(29 * 5 + 3));
     expect(gateway.exactFlags, {true});
   });
 
@@ -97,5 +101,29 @@ void main() {
     await scheduler.requestPermissions();
 
     expect(gateway.requests, ['notifications', 'battery']);
+  });
+
+  test('one alarm that cannot be set does not stop the others', () async {
+    gateway.failOn = (n) => n.title == 'Adhan: Asr' && n.at.day == 24;
+
+    await scheduler.rebuild();
+
+    expect(adhans(), hasLength(29 * 5 + 2));
+    expect(scheduler.failed, isTrue);
+    expect(scheduler.scheduledUntil, DateTime(2027, 1, 22));
+  });
+
+  test('a time that passes while scheduling is left out', () async {
+    final asr = computeDayTimes(DateTime(2026, 12, 24), dhaka).asr;
+    clock = asr.subtract(const Duration(seconds: 1));
+    // Asr starts while the old alarms are being cancelled, and Android's
+    // plugin refuses a time that has passed.
+    gateway.onCancel = () => clock = asr.add(const Duration(seconds: 1));
+    gateway.failOn = (n) => !n.at.isAfter(clock);
+
+    await scheduler.rebuild();
+
+    expect(scheduler.failed, isFalse);
+    expect(adhans(), hasLength(29 * 5 + 2));
   });
 }

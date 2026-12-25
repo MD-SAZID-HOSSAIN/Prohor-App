@@ -1,9 +1,11 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'dates.dart';
+
 /// Opens the app's SQLite database and owns its schema.
 class AppDatabase {
-  static const schemaVersion = 1;
+  static const schemaVersion = 6;
   static const fileName = 'prayer_app.db';
 
   /// The app calls this with no arguments. Tests pass their own [factory],
@@ -43,7 +45,10 @@ class AppDatabase {
         title        TEXT NOT NULL,
         completed    INTEGER NOT NULL DEFAULT 0,
         created_at   TEXT NOT NULL,
-        completed_at TEXT           -- NULL if not completed
+        completed_at TEXT,          -- NULL if not completed
+        period       TEXT,          -- 'day' | 'week' | 'month'; NULL = no date
+        due_date     TEXT,          -- 'YYYY-MM-DD', NULL = no date
+        note         TEXT           -- description, NULL if none
       )
     ''');
     await db.execute('''
@@ -52,9 +57,57 @@ class AppDatabase {
         title           TEXT NOT NULL,
         remind_at       TEXT NOT NULL,                -- local ISO 8601
         repeat          TEXT NOT NULL DEFAULT 'none', -- 'none' | 'daily' | 'weekly'
-        notification_id INTEGER NOT NULL
+        notification_id INTEGER NOT NULL,
+        created_at      TEXT
       )
     ''');
+    await _createExpenses(db);
+    await _addEvents(db);
+  }
+
+  /// Added in version 3.
+  static Future<void> _createExpenses(Database db) => db.execute('''
+      CREATE TABLE expenses (
+        id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+        item                TEXT NOT NULL DEFAULT '',
+        category            TEXT NOT NULL,
+        price_paisa         INTEGER NOT NULL,
+        quantity_hundredths INTEGER NOT NULL,
+        spent_on            TEXT NOT NULL,  -- 'YYYY-MM-DD'
+        created_at          TEXT NOT NULL
+      )
+    ''');
+
+  /// Added in version 4.
+  static Future<void> _addEvents(Database db) async {
+    await db.execute('''
+      CREATE TABLE events (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        name            TEXT NOT NULL,
+        start_date      TEXT NOT NULL,  -- 'YYYY-MM-DD'
+        end_date        TEXT NOT NULL,  -- the last day, included
+        budget_paisa    INTEGER,        -- NULL = no budget
+        counts_in_month INTEGER NOT NULL DEFAULT 1,
+        created_at      TEXT NOT NULL
+      )
+    ''');
+    await db.execute('ALTER TABLE expenses ADD COLUMN event_id INTEGER');
+  }
+
+  /// Added in version 6: when a reminder was added, which is how a backup
+  /// knows it again after an edit. Existing ones get a time of their own.
+  static Future<void> _dateReminders(Database db) async {
+    await db.execute('ALTER TABLE reminders ADD COLUMN created_at TEXT');
+    final now = DateTime.now();
+    for (final row in await db.query('reminders', columns: ['id'])) {
+      final id = row['id'] as int;
+      await db.update(
+        'reminders',
+        {'created_at': isoLocal(now.add(Duration(microseconds: id)))},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
   }
 
   static Future<void> _upgrade(
@@ -62,7 +115,18 @@ class AppDatabase {
     int oldVersion,
     int newVersion,
   ) async {
-    // Add one step per schema change, for example:
-    // if (oldVersion < 2) await db.execute('ALTER TABLE ...');
+    // Add one step per schema change.
+    if (oldVersion < 2) {
+      // Tasks can be planned. Existing ones have no date.
+      await db.execute('ALTER TABLE todos ADD COLUMN period TEXT');
+      await db.execute('ALTER TABLE todos ADD COLUMN due_date TEXT');
+    }
+    if (oldVersion < 3) await _createExpenses(db);
+    if (oldVersion < 4) await _addEvents(db);
+    if (oldVersion < 5) {
+      // Tasks can carry a description.
+      await db.execute('ALTER TABLE todos ADD COLUMN note TEXT');
+    }
+    if (oldVersion < 6) await _dateReminders(db);
   }
 }

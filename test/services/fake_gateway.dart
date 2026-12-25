@@ -15,18 +15,29 @@ class FakeGateway implements NotificationGateway {
   final requests = <String>[];
   bool failToSchedule = false;
 
+  /// Refuses the notifications this picks.
+  bool Function(PlannedNotification)? failOn;
+
+  /// Runs as the pending ones are cancelled, to let time pass there.
+  void Function()? onCancel;
+
   @override
   Future<NotificationAccess> access() async => current;
 
   @override
-  Future<void> cancelPending() async => pending.clear();
+  Future<void> cancelPending() async {
+    onCancel?.call();
+    pending.clear();
+  }
 
   @override
   Future<void> schedule(
     PlannedNotification notification, {
     required bool exact,
   }) async {
-    if (failToSchedule) throw StateError('no alarms today');
+    if (failToSchedule || (failOn?.call(notification) ?? false)) {
+      throw StateError('no alarms today');
+    }
     exactFlags.add(exact);
     pending[notification.id] = notification;
   }

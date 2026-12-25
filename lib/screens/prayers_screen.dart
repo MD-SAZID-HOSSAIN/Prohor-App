@@ -11,6 +11,7 @@ import '../data/settings.dart';
 import '../prayer_marks.dart';
 import '../services/prayer_times.dart';
 import '../widgets/every_second.dart';
+import '../widgets/prayer_icons.dart';
 import 'history_screen.dart';
 
 /// One day at a time, to mark prayers, or the week ahead.
@@ -51,9 +52,10 @@ class _PrayersScreenState extends State<PrayersScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
           SegmentedButton<bool>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: false, label: Text('Day')),
               ButtonSegment(value: true, label: Text('Week')),
@@ -85,17 +87,24 @@ class _PrayersScreenState extends State<PrayersScreen> {
       day.year == today.year ? 'EEEE, d MMMM' : 'EEEE, d MMMM y',
     ).format(day);
     unawaited(marks.load(day));
+    final next = nextPrayer(now, settings);
+    final upcoming = day == today && next.time.day == today.day
+        ? next.slot
+        : null;
 
     Widget markButton(PrayerSlot slot) {
       final status = marks.status(day, slot);
       final open = !times.of(slot).isAfter(now) && marks.isLoaded(day);
-      final (label, icon) = switch (status) {
-        null => ('not marked', Icons.radio_button_unchecked),
-        PrayerStatus.prayed => ('prayed', Icons.check_circle),
-        PrayerStatus.missed => ('missed', Icons.cancel),
+      final colors = Theme.of(context).colorScheme;
+      final (label, icon, color) = switch (status) {
+        null => ('not marked', Icons.radio_button_unchecked, null),
+        PrayerStatus.prayed => ('prayed', Icons.check_circle, colors.primary),
+        PrayerStatus.missed => ('missed', Icons.cancel, colors.error),
       };
       return IconButton(
         tooltip: '${prayerName(slot)}: $label',
+        iconSize: 30,
+        color: color,
         icon: Icon(icon),
         onPressed: open
             ? () => unawaited(marks.set(day, slot, nextStatus(status)))
@@ -137,7 +146,17 @@ class _PrayersScreenState extends State<PrayersScreen> {
               ('Isha', times.isha, PrayerSlot.isha),
             ])
               ListTile(
-                title: Text(name),
+                // The one that is next today stands out.
+                tileColor: slot != null && slot == upcoming
+                    ? Theme.of(context).colorScheme.primaryContainer
+                    : null,
+                leading: Icon(
+                  slot == null ? Icons.wb_sunny_outlined : prayerIcon(slot),
+                ),
+                title: Text(
+                  name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
                 subtitle: Text(DateFormat('h:mm a').format(time)),
                 trailing: slot == null ? null : markButton(slot),
               ),
@@ -145,8 +164,11 @@ class _PrayersScreenState extends State<PrayersScreen> {
         ),
       ),
       const Padding(
-        padding: EdgeInsets.all(4),
-        child: Text('Tap a circle: prayed, then missed, then clear.'),
+        padding: EdgeInsets.all(8),
+        child: Text(
+          'Tap a circle: prayed, then missed, then clear.',
+          textAlign: TextAlign.center,
+        ),
       ),
     ];
   }
@@ -196,27 +218,45 @@ class _DayCard extends StatelessWidget {
     ];
 
     return Card(
+      color: isToday ? Theme.of(context).colorScheme.primaryContainer : null,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              isToday ? 'Today, $date' : date,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            for (final (name, time) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(name),
-                    Text(DateFormat('h:mm a').format(time)),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                isToday ? 'Today, $date' : date,
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
               ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (final (name, time) in rows)
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          DateFormat('h:mm').format(time),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),

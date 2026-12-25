@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:prayer_app/data/models.dart';
@@ -16,6 +18,15 @@ Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
 }
 
 Finder button(String label) => find.widgetWithText(OutlinedButton, label);
+
+/// A button of the window that is open.
+Finder reply(String label) => find.widgetWithText(TextButton, label);
+
+/// Taps Export on the page, then again in the window it opens.
+Future<void> export(WidgetTester tester) async {
+  await tapAndSettle(tester, button('Export'));
+  await tapAndSettle(tester, reply('Export'));
+}
 
 void main() {
   setUpAll(tz_data.initializeTimeZones);
@@ -48,9 +59,10 @@ void main() {
     final files = await openSettings(tester);
     expect(find.text('Never exported'), findsOneWidget);
 
-    await tapAndSettle(tester, button('Export'));
+    await export(tester);
 
     expect(files.saved.keys, ['prayer-backup-2026-12-25.json']);
+    expect(files.passwords.values.single, isNull);
     expect(find.text('Last export: 25 Dec 2026'), findsOneWidget);
   });
 
@@ -58,7 +70,7 @@ void main() {
     final files = await openSettings(tester);
     files.cancelSave = true;
 
-    await tapAndSettle(tester, button('Export'));
+    await export(tester);
 
     expect(find.text('Never exported'), findsOneWidget);
   });
@@ -66,7 +78,7 @@ void main() {
   testWidgets('an export over 30 days old is pointed out', (tester) async {
     var now = dhakaTime(10);
     await openSettings(tester, now: () => now);
-    await tapAndSettle(tester, button('Export'));
+    await export(tester);
     expect(find.textContaining('more than 30 days'), findsNothing);
 
     now = now.add(const Duration(days: 31));
@@ -146,5 +158,63 @@ void main() {
     await tapAndSettle(tester, find.byTooltip('History'));
 
     expect(find.text('No prayers marked yet'), findsOneWidget);
+  });
+
+  testWidgets('a password locks the exported file', (tester) async {
+    final files = await openSettings(tester);
+    await tapAndSettle(tester, button('Export'));
+
+    await tester.enterText(find.byKey(const Key('password')), 'sehri');
+    await tester.enterText(find.byKey(const Key('password-again')), 'sehr');
+    await tapAndSettle(tester, reply('Export'));
+    expect(find.text('The passwords differ'), findsOneWidget);
+    expect(files.saved, isEmpty);
+
+    await tester.enterText(find.byKey(const Key('password-again')), 'sehri');
+    await tapAndSettle(tester, reply('Export'));
+    expect(files.passwords.values.single, 'sehri');
+  });
+
+  testWidgets('a locked file is imported with its password', (tester) async {
+    final files = await openSettings(tester);
+    files
+      ..toOpen = file
+      ..lockedWith = 'sehri';
+
+    Future<void> importWith(String password) async {
+      await tapAndSettle(tester, button('Import'));
+      await tester.enterText(find.byKey(const Key('password')), password);
+      await tapAndSettle(tester, reply('Open'));
+    }
+
+    await importWith('iftar');
+    expect(find.text('Wrong password. Nothing was changed.'), findsOneWidget);
+    await openTab(tester, 'Home');
+    expect(find.text('restored task'), findsNothing);
+    await openTab(tester, 'Settings');
+
+    await importWith('sehri');
+    await openTab(tester, 'Home');
+    expect(find.text('restored task'), findsOneWidget);
+  });
+
+  testWidgets('the buttons wait while a file is being made', (tester) async {
+    final files = await openSettings(tester);
+    files.hold = Completer<bool>();
+    OutlinedButton page(String label) => tester.widget(button(label));
+
+    await tapAndSettle(tester, button('Export'));
+    await tester.tap(reply('Export'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(page('Export').onPressed, isNull);
+    expect(page('Import').onPressed, isNull);
+
+    files.hold!.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(page('Export').onPressed, isNotNull);
   });
 }
