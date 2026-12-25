@@ -1,0 +1,12 @@
+date,fajr,dhuhr,asr,maghrib,isha
+# Dhaka district, prayer start times. Read 2026-12-24 from
+# https://kivabe.com/namaz/?zilla=1&month=12, which republishes the Islamic
+# Foundation's permanent calendar (not the Foundation's own page). The page says
+# 3 precaution minutes are added to Fajr, Dhuhr and Maghrib.
+2026-12-24,05:19,12:02,15:42,17:21,18:40
+2026-12-25,05:19,12:02,15:42,17:21,18:40
+2026-12-26,05:19,12:02,15:43,17:22,18:41
+2026-12-27,05:20,12:03,15:43,17:23,18:42
+2026-12-28,05:20,12:03,15:44,17:23,18:42
+2026-12-29,05:20,12:03,15:44,17:24,18:43
+2026-12-30,05:21,12:03,15:44,17:25,18:44

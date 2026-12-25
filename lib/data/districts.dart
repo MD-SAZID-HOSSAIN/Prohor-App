@@ -1,0 +1,80 @@
+// The 64 districts of Bangladesh, with the coordinates of each district town.
+// Source: https://github.com/nuhil/bangladesh-geocode (districts.json),
+// MIT License, Copyright (c) 2014 Nuhil Mehdy. Cross-checked against Wikipedia.
+// A few km of error only shifts prayer times by seconds.
+
+class District {
+  const District(this.name, this.latitude, this.longitude);
+
+  final String name;
+  final double latitude;
+  final double longitude;
+}
+
+/// Alphabetical.
+const districts = <District>[
+  District('Bagerhat', 22.6516, 89.7859),
+  District('Bandarban', 22.1953, 92.2184),
+  District('Barguna', 22.1592, 90.1256),
+  District('Barishal', 22.7004, 90.3732),
+  District('Bhola', 22.6859, 90.6482),
+  District('Bogura', 24.8465, 89.3778),
+  District('Brahmanbaria', 23.9571, 91.1119),
+  District('Chandpur', 23.2333, 90.6713),
+  District('Chapainababganj', 24.5965, 88.2775),
+  District('Chattogram', 22.3351, 91.8341),
+  District('Chuadanga', 23.6402, 88.8418),
+  District("Cox's Bazar", 21.4432, 91.9738),
+  District('Cumilla', 23.4683, 91.1788),
+  District('Dhaka', 23.7115, 90.4111),
+  District('Dinajpur', 25.6217, 88.6355),
+  District('Faridpur', 23.6071, 89.8429),
+  District('Feni', 23.0232, 91.3841),
+  District('Gaibandha', 25.3288, 89.5281),
+  District('Gazipur', 24.0023, 90.4264),
+  District('Gopalganj', 23.0051, 89.8266),
+  District('Habiganj', 24.3749, 91.4155),
+  District('Jamalpur', 24.9375, 89.9378),
+  District('Jashore', 23.1664, 89.2081),
+  District('Jhalokati', 22.6423, 90.2004),
+  District('Jhenaidah', 23.5448, 89.1539),
+  District('Joypurhat', 25.0964, 89.0400),
+  District('Khagrachhari', 23.1193, 91.9847),
+  District('Khulna', 22.8158, 89.5687),
+  District('Kishoreganj', 24.4449, 90.7766),
+  District('Kurigram', 25.8054, 89.6362),
+  District('Kushtia', 23.9013, 89.1205),
+  District('Lakshmipur', 22.9425, 90.8412),
+  District('Lalmonirhat', 25.9165, 89.4532),
+  District('Madaripur', 23.1641, 90.1897),
+  District('Magura', 23.4873, 89.4200),
+  District('Manikganj', 23.8602, 90.0018),
+  District('Meherpur', 23.7622, 88.6318),
+  District('Moulvibazar', 24.4829, 91.7774),
+  District('Munshiganj', 23.5436, 90.5354),
+  District('Mymensingh', 24.7466, 90.4072),
+  District('Naogaon', 24.8326, 88.9249),
+  District('Narail', 23.1725, 89.5127),
+  District('Narayanganj', 23.6337, 90.4965),
+  District('Narsingdi', 23.9322, 90.7154),
+  District('Natore', 24.4206, 89.0003),
+  District('Netrakona', 24.8710, 90.7279),
+  District('Nilphamari', 25.9318, 88.8560),
+  District('Noakhali', 22.8696, 91.0994),
+  District('Pabna', 23.9985, 89.2336),
+  District('Panchagarh', 26.3411, 88.5542),
+  District('Patuakhali', 22.3596, 90.3299),
+  District('Pirojpur', 22.5781, 89.9984),
+  District('Rajbari', 23.7574, 89.6445),
+  District('Rajshahi', 24.3723, 88.5631),
+  District('Rangamati', 22.6556, 92.1754),
+  District('Rangpur', 25.7558, 89.2445),
+  District('Satkhira', 22.7181, 89.0687),
+  District('Shariatpur', 23.2060, 90.3478),
+  District('Sherpur', 25.0205, 90.0153),
+  District('Sirajganj', 24.4534, 89.7007),
+  District('Sunamganj', 25.0658, 91.3950),
+  District('Sylhet', 24.8898, 91.8698),
+  District('Tangail', 24.2641, 89.9180),
+  District('Thakurgaon', 26.0337, 88.4617),
+];

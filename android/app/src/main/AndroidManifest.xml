@@ -7,7 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Ask to be exempt from battery optimization so adhan is not delayed by Doze. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
-    <!-- ACCESS_COARSE_LOCATION and USE_BIOMETRIC are added later, only if GPS / app lock are chosen. -->
+    <!-- No location permission: the location is picked from the district list or typed in.
+         USE_BIOMETRIC is added later, only if app lock is chosen. -->
 
     <application
         android:label="Prayer App"
