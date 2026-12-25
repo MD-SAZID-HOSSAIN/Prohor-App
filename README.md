@@ -7,7 +7,7 @@
 **Your day, around your prayers.**<br>
 Prayer times with adhan, tasks, reminders and expenses in one offline Android app.
 
-<a href="https://github.com/MD-SAZID-HOSSAIN/Prayer-Productivity-App/releases/latest/download/Prohor.apk">
+<a href="https://github.com/MD-SAZID-HOSSAIN/Prohor-App/releases/latest/download/Prohor.apk">
   <img src="docs/images/download.svg" alt="Download APK" width="260">
 </a>
 
@@ -31,7 +31,7 @@ Prayer times with adhan, tasks, reminders and expenses in one offline Android ap
 
 ## Contents
 
-[Features](#features) · [How it works](#how-it-works) · [Install](#install) ·
+[Features](#features) · [Built with](#built-with) · [How it works](#how-it-works) · [Install](#install) ·
 [Privacy](#privacy-and-permissions) · [Backup](#backup) ·
 [Build from source](#build-from-source) · [Licence](#licence)
 
@@ -47,10 +47,21 @@ Prayer times with adhan, tasks, reminders and expenses in one offline Android ap
 | <img src="docs/images/icons/events.png" width="28" alt=""> | **Events** | A trip, a wedding or a single day with its own budget, added to the month only if you choose. |
 | <img src="docs/images/icons/backup.png" width="28" alt=""> | **Backup** | Save everything to a file, with an optional password, and bring it back on another phone. |
 | <img src="docs/images/icons/offline.png" width="28" alt=""> | **Private** | Works with no internet. No account, no ads, no tracking. |
-| <img src="docs/images/icons/theme.png" width="28" alt=""> | **Light and dark** | Follows your phone, or stays the way you set it. |
 
 You can also tick each prayer as prayed or missed, correct earlier days, and see
 your history by month.
+
+## Built with
+
+| Language | Used for |
+|---|---|
+| **Dart** (Flutter) | The app itself: screens, rules and storage |
+| **Kotlin** | Android parts: the file window and the restart receiver |
+| **Java** | Backup encryption, pending exports and missed-alarm checks |
+
+**Database:** SQLite, through `sqflite`.<br>
+**Main libraries:** `provider`, `adhan_dart`, `flutter_local_notifications`
+and `timezone`.
 
 ## How it works
 
@@ -74,14 +85,10 @@ flowchart LR
 4. **Your records stay on the phone**, in an SQLite database. Nothing is sent
    anywhere.
 
-Built with Flutter, Provider, sqflite and flutter_local_notifications, with a
-little Kotlin and Java for the file window, the start-up receiver and backup
-passwords.
-
 ## Install
 
 1. Press **Download APK** above, or pick a version under
-   [Releases](https://github.com/MD-SAZID-HOSSAIN/Prayer-Productivity-App/releases).
+   [Releases](https://github.com/MD-SAZID-HOSSAIN/Prohor-App/releases).
 2. Open the file on your phone. Android asks you to allow installing from that
    app.
 3. Open Prohor, choose your district, press **Save**, and allow notifications
@@ -130,8 +137,8 @@ You need [Flutter](https://docs.flutter.dev/get-started/install) (stable, with
 Dart 3.14 or newer), the Android SDK and JDK 17.
 
 ```bash
-git clone https://github.com/MD-SAZID-HOSSAIN/Prayer-Productivity-App.git
-cd Prayer-Productivity-App
+git clone https://github.com/MD-SAZID-HOSSAIN/Prohor-App.git
+cd Prohor-App
 flutter pub get
 flutter test
 flutter build apk --debug
@@ -191,5 +198,5 @@ licence. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
 <div align="center">
 Found a problem or have an idea?
-<a href="https://github.com/MD-SAZID-HOSSAIN/Prayer-Productivity-App/issues">Open an issue</a>.
+<a href="https://github.com/MD-SAZID-HOSSAIN/Prohor-App/issues">Open an issue</a>.
 </div>
